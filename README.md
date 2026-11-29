@@ -593,6 +593,13 @@ The CLI bundle in `skills/draw/scripts/bin/` is committed; rebuild it with `npm 
 after changing anything under `src/`. A test fails when the committed bundle drifts from the
 sources.
 
+Commit messages must not carry `Co-Authored-By` or `Claude-Session` trailers. Enable the
+`commit-msg` hook that rejects them once per clone:
+
+```bash
+git config core.hooksPath scripts/git-hooks
+```
+
 ## Status
 
 Version 2.8.1 is the open beta; in draw.io the title of a composite state steps aside for
