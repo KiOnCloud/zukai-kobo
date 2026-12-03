@@ -112,6 +112,59 @@ describe('participant headers of a sequence diagram in draw.io', () => {
   });
 });
 
+describe('lifeline heads that hold a stereotype and a label that wraps', () => {
+  // Screen names as a team wrote them: Vietnamese and Japanese, wrapped in a head of the base width.
+  const LONG = ['Màn hình quản lý CareMoni (入浴設定, DAI設定, 入浴管理)', 'Màn hình 入浴 và チェックシート (PC, TV)'];
+  const stereotyped = (labels, kind = 'boundary') => {
+    const ir = withParticipants(['Nhân viên', ...labels, 'API']);
+    ir.participants.forEach((p, i) => { if (i > 0) p.kind = i === ir.participants.length - 1 ? 'control' : kind; });
+    return ir;
+  };
+
+  it('keeps the base height for a stereotype over a one-line label', () => {
+    expect(layoutSequence(stereotyped(['Order service'])).headerHeight).toBe(M.headerHeight);
+    expect(layoutSequence(withParticipants(['A', 'B'])).headerHeight).toBe(M.headerHeight);
+  });
+
+  it('grows every head to the tallest one, and starts the first message below it', () => {
+    const short = layoutSequence(stereotyped(['Order service']));
+    const L = layoutSequence(stereotyped(LONG));
+    expect(L.headerHeight).toBeGreaterThan(M.headerHeight);
+    // The stereotype and at least three wrapped lines of the label: 15 px a line and 5 px above and below.
+    expect(L.headerHeight).toBeGreaterThanOrEqual(10 + 15 * 4);
+    expect(L.messageY('m0') - short.messageY('m0')).toBe(L.headerHeight - short.headerHeight);
+    const heights = new Set([...L.participants.values()].map((p) => p.height));
+    expect(heights.size).toBe(1);
+  });
+
+  it('draws the head at that height in draw.io', async () => {
+    const ir = stereotyped(LONG);
+    const L = layoutSequence(ir);
+    const { cells } = await sequenceCells(ir);
+    for (const p of ir.participants) {
+      const style = cells.find((c) => c.id === `sq:${p.id}`).style;
+      expect(style, p.id).toContain(`;size=${L.headerHeight};`);
+      expect(style, p.id).toContain('recursiveResize=0;');
+    }
+  });
+
+  it.skipIf(!pw)('renders the stereotype and the wrapped label in Chromium inside the head', async () => {
+    const ir = stereotyped(LONG);
+    const L = layoutSequence(ir);
+    const browser = await pw.chromium.launch();
+    try {
+      const page = await browser.newPage();
+      // draw.io keeps 2 px between the box and its text on every side.
+      const width = (i) => L.participants.get(`p${i}`).width - 4;
+      await page.setContent(`<body style="margin:0;font-family:Helvetica,Arial,sans-serif;font-size:12px;line-height:1.2">${ir.participants.map((p, i) => `<div id="s${i}" style="width:${width(i)}px;text-align:center;word-wrap:normal"><i>«${p.kind ?? 'x'}»</i><br>${p.label}</div>`).join('')}</body>`);
+      const rendered = await page.evaluate((count) => Array.from({ length: count }, (_, i) => document.getElementById(`s${i}`).getBoundingClientRect().height), ir.participants.length);
+      rendered.forEach((px, i) => expect(px, ir.participants[i].label).toBeLessThanOrEqual(L.headerHeight - 4));
+    } finally {
+      await browser.close();
+    }
+  });
+});
+
 /** The horizontal lines of a frame: its top and bottom edge. */
 const frameEdges = (f) => [f.y, f.y + f.height];
 

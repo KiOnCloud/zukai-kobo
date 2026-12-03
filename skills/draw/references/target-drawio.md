@@ -284,7 +284,10 @@ at 40 characters; `drift` and `relabel` read them as they are.
   auto-stacked by draw.io (no `childLayout` on lanes), so ELK's placement is kept.
 - Sequence grid: a lifeline's head is 120 px wide, and wider when a word of its label
   needs it: the head wraps a label at spaces but cannot break a word (a class or method
-  name), so it grows to the measured width of that word plus 12 px on each side. Two
+  name), so it grows to the measured width of that word plus 12 px on each side. A head is
+  40 px tall, and taller when its `«stereotype»` line and its wrapped label need more lines
+  than that holds (15 px a line, 5 px above and below); every head takes the height of the
+  tallest, so the heads stay level and the first message starts below them. Two
   neighbouring heads keep 60 px between them, which is 180 px from lifeline to lifeline at
   the base width, and the gap widens until every message label fits between the lifelines
   it spans. Every message, note, block

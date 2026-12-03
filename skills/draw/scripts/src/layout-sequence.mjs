@@ -13,7 +13,7 @@
  */
 
 import { widestLine, roomFor } from './text-metrics.mjs';
-import { wrapText, widestWord, LABEL_PAD } from './layout-graph.mjs';
+import { wrapText, wrappedLines, widestWord, LABEL_PAD } from './layout-graph.mjs';
 
 export const SEQUENCE_METRICS = {
   participantWidth: 120,
@@ -79,12 +79,34 @@ export function selfLabelBox(label, m = SEQUENCE_METRICS) {
   return { aligned: true, left: start, right: start + width, width };
 }
 
+/**
+ * The stereotype line a lifeline head shows above its label, by participant kind. Heads are
+ * plain boxes, so the kind is told by this line (and by a figure above the head of an actor).
+ */
+export const LIFELINE_STEREOTYPE = { participant: null, actor: null, boundary: 'boundary', control: 'control', entity: 'entity', database: 'database' };
+
+/** One line of a head's label in draw.io's 12 px font, and the room kept above and below the text. */
+const HEADER_LINE = 15;
+const HEADER_PAD = 5;
+
+/**
+ * Height of the lifeline heads: `headerHeight`, or more when a head holds more lines than that
+ * fits. A head shows its stereotype on a line of its own and wraps its label at its width, so a
+ * long label in a head of the least width takes three or four lines. Every head takes the
+ * height of the tallest, so the heads stay level and the first message starts below them all.
+ */
+const headerHeightOf = (participants, widths, m) => participants.reduce((h, p, i) => {
+  const lines = wrappedLines(p.label, widths[i]) + (LIFELINE_STEREOTYPE[p.kind ?? 'participant'] ? 1 : 0);
+  return Math.max(h, 2 * HEADER_PAD + HEADER_LINE * lines);
+}, m.headerHeight);
+
 const headerWidth = (label, m) => Math.max(m.participantWidth, 2 * Math.ceil((widestWord(label) + 2 * LABEL_PAD) / 2));
 
 /**
  * @param {object} ir validated sequence IR
  * @returns {{
  *   participants: Map<string,{x:number,y:number,width:number,height:number,centerX:number,index:number}>,
+ *   headerHeight: number,
  *   rows: Array<{type:string,id?:string,block?:string,section?:number,y:number,height:number}>,
  *   messageY: (id: string) => number,
  *   activations: Array<{id:string,participant:string,startY:number,endY:number}>,
@@ -102,6 +124,7 @@ export function layoutSequence(ir, m = SEQUENCE_METRICS) {
   // Column gaps, from one lifeline to the next: at least minGap of clear space between the
   // two headers, widened until every label fits its span.
   const widths = ir.participants.map((p) => headerWidth(p.label, m));
+  const headerHeight = headerHeightOf(ir.participants, widths, m);
   const gaps = Array.from({ length: Math.max(n - 1, 0) }, (_, i) => (widths[i] + widths[i + 1]) / 2 + m.minGap);
   // A note beside its lifeline stands in the gap to the next one, 12 px off each lifeline, and
   // a note over its lifeline takes half its width from the gap on each side. The gap grows
@@ -218,7 +241,7 @@ export function layoutSequence(ir, m = SEQUENCE_METRICS) {
       for (const note of notes) if (note.after === b.id) rows.push(noteRow(note));
     }
   });
-  let y = m.topMargin + m.headerHeight + m.rowPitch / 2;
+  let y = m.topMargin + headerHeight + m.rowPitch / 2;
   for (const row of rows) {
     // The arrow of a message keeps half a row pitch below it; extra label lines go above.
     row.y = row.type === 'message' ? y + row.height - m.rowPitch / 2 : y + row.height / 2;
@@ -382,5 +405,5 @@ export function layoutSequence(ir, m = SEQUENCE_METRICS) {
     }
   }
 
-  return { participants, rows, messageY, activations, frames, notes: noteBoxes, totalHeight, warnings, metrics: m };
+  return { participants, headerHeight, rows, messageY, activations, frames, notes: noteBoxes, totalHeight, warnings, metrics: m };
 }

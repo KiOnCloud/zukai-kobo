@@ -2,7 +2,7 @@ import { vertex, edge, edgeLabel, envelope, envelopePages, htmlLabel, pageLink, 
 import { cloudIcon, cloudGroup } from './aws-icons.mjs';
 import { layoutGraph, backEdges, closingEdges, cycleOf, measureNode, measureDecision, measureLabelBelow, wrapText, widestWord, LABEL_PAD } from './layout-graph.mjs';
 import { measureEllipse } from './layout-graph.mjs';
-import { layoutSequence, NOTE_FOLD, NOTE_PAD, SELF_LOOP, selfLabelBox } from './layout-sequence.mjs';
+import { layoutSequence, LIFELINE_STEREOTYPE, NOTE_FOLD, NOTE_PAD, SELF_LOOP, selfLabelBox } from './layout-sequence.mjs';
 import { layoutActivity, LANE_PALETTE } from './layout-activity.mjs';
 import { widestLine, roomFor, safeWidth, sameText } from './text-metrics.mjs';
 
@@ -236,11 +236,10 @@ const round = (v) => Math.round(v * 1000) / 1000;
 
 /**
  * Lifeline heads are plain boxes; the participant kind is shown as a stereotype line above
- * the label. draw.io's robustness glyphs (`participant=umlBoundary` and friends) stretch to
- * the lifeline width and read as stray arrows, and a umlActor head paints the label over the
- * figure, so the actor gets a separate glyph above its head instead.
+ * the label (`LIFELINE_STEREOTYPE`). draw.io's robustness glyphs (`participant=umlBoundary`
+ * and friends) stretch to the lifeline width and read as stray arrows, and a umlActor head
+ * paints the label over the figure, so the actor gets a separate glyph above its head instead.
  */
-const LIFELINE_STEREOTYPE = { participant: null, actor: null, boundary: 'boundary', control: 'control', entity: 'entity', database: 'database' };
 const ACTOR_GLYPH = { width: 30, height: 40, gap: 10 };
 
 /** How far a self-loop stands off its node, in px. */
@@ -2785,7 +2784,7 @@ function emitSequence(ir, cid, warnings, refs) {
     const kind = p.kind ?? 'participant';
     const stereotype = LIFELINE_STEREOTYPE[kind];
     const value = stereotype ? `<i>«${stereotype}»</i><br>${htmlLabel(p.label)}` : htmlLabel(p.label);
-    cells.push(vertex({ id: cid(p.id), value, style: STYLE.lifeline, x: box.x, y: box.y, width: box.width, height: box.height }));
+    cells.push(vertex({ id: cid(p.id), value, style: STYLE.lifeline.replace(/;size=\d+;/, `;size=${L.headerHeight};`), x: box.x, y: box.y, width: box.width, height: box.height }));
     if (kind === 'actor') {
       cells.push(vertex({ id: `${cid(p.id)}:actor`, value: '', style: STYLE.actorGlyph, x: box.centerX - ACTOR_GLYPH.width / 2, y: box.y - ACTOR_GLYPH.height - ACTOR_GLYPH.gap, width: ACTOR_GLYPH.width, height: ACTOR_GLYPH.height, connectable: false }));
     }
