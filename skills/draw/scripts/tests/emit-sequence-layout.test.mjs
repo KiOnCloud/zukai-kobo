@@ -165,6 +165,46 @@ describe('lifeline heads that hold a stereotype and a label that wraps', () => {
   });
 });
 
+describe('block frame labels of several lines', () => {
+  const blockIr = (label, elseLabel = 'no') => ({
+    schemaVersion: 1, kind: 'sequence', title: 'Blocks',
+    participants: [{ id: 'a', label: 'Job' }, { id: 'b', label: 'ERP' }],
+    messages: [{ id: 'm1', from: 'a', to: 'b', label: 'GET page' }, { id: 'm2', from: 'a', to: 'b', label: 'log' }],
+    blocks: [{ id: 'k', kind: 'alt', label, messages: ['m1'], branches: [{ label: elseLabel, messages: ['m2'] }] }],
+  });
+  const styleNumber = (style, key) => Number(new RegExp(`;${key}=(\\d+);`).exec(style)[1]);
+
+  it('keeps the 20 px tab and separator label for labels of one line', async () => {
+    const { cells, box } = await sequenceCells(blockIr('page known'));
+    expect(styleNumber(cells.find((c) => c.id === 'sq:k').style, 'height')).toBe(20);
+    expect(box('k:tab').height).toBe(18);
+    expect(box('k:sep-label-1').height).toBe(20);
+  });
+
+  it('makes the tab as tall as its lines and moves the first message down by them', async () => {
+    const one = layoutSequence(blockIr('page known'));
+    const two = layoutSequence(blockIr('page known\nfor every page'));
+    expect(two.frames[0].sections[0].height).toBe(20 + M.labelHeight);
+    expect(two.messageY('m1') - one.messageY('m1')).toBe(M.labelHeight);
+    const { cells, box } = await sequenceCells(blockIr('page known\nfor every page'));
+    expect(styleNumber(cells.find((c) => c.id === 'sq:k').style, 'height')).toBe(36);
+    expect(box('k:tab').height).toBe(34);
+    // The tab label stays above the label of the first message.
+    expect(box('k:tab').y + box('k:tab').height).toBeLessThan(two.messageY('m1') - M.labelHeight);
+  });
+
+  it('centres a separator label of several lines on its line and gives its row the room', async () => {
+    const one = layoutSequence(blockIr('x'));
+    const two = layoutSequence(blockIr('x', 'page unknown\nlog and skip'));
+    const sep = two.frames[0].sections[1];
+    expect(sep.height).toBe(20 + M.labelHeight);
+    expect(two.messageY('m2') - one.messageY('m2')).toBe(M.labelHeight);
+    const { box } = await sequenceCells(blockIr('x', 'page unknown\nlog and skip'));
+    expect(box('k:sep-label-1')).toMatchObject({ y: sep.y - sep.height / 2, height: sep.height });
+    expect(two.warnings).toEqual([]);
+  });
+});
+
 /** The horizontal lines of a frame: its top and bottom edge. */
 const frameEdges = (f) => [f.y, f.y + f.height];
 

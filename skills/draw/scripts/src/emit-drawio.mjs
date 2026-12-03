@@ -1070,6 +1070,7 @@ async function emitFlowchart(ir, cid, refs, warnings) {
   // its ends, or with enough lines to merge, gets fixed ports and the layout runs again.
   const merges = [];
   for (let round = 0; round < 3 && sidePorts(layout, { containers, nodes, edges, direction: ir.direction }, { fanIn: ir.fanIn, merges }); round++) layout = await arrange();
+  if (growFrameHeaders(containers, layout)) layout = await arrange();
   // A flow that enters a group from above runs across its header: the title steps aside, and
   // a group too narrow for that is widened, which moves the lines, so the titles are placed again.
   let unplaced = placeGroupTitles(layout, { containers, nodes, edges });
@@ -1096,12 +1097,11 @@ async function emitState(ir, cid, refs, warnings) {
   const loopExtra = sideLoopRoom(edges, ir.direction);
   const shown = new Map(ir.states.map((s, i) => [s.id, refLabel(s.label, s.ref, refs, `/states/${i}/ref`, warnings)]));
   // A composite's header is as tall as the lines of its title: a ref adds one.
-  const compositeHeader = (lines) => 30 + 16 * (lines - 1);
   // A title wraps at the composite's width, but a word of it cannot break: the composite is at least as wide as that word needs.
   const titleRoom = (label) => 2 * Math.ceil((roomFor(widestWord(label, { bold: true })) + 2 * LABEL_PAD) / 2);
   const containers = composites.map((s) => {
     const { label, link } = shown.get(s.id);
-    const headerHeight = compositeHeader(label.split('\n').length);
+    const headerHeight = frameHeader(label.split('\n').length);
     return { id: s.id, label, link, parent: parent.get(s.id), style: STYLE.composite, headerHeight, minWidth: titleRoom(label), title: plainTitle(label, headerHeight) };
   });
   const nodes = ir.states.filter((s) => kindOf(s) !== 'composite').map((s) => {
@@ -1118,14 +1118,7 @@ async function emitState(ir, cid, refs, warnings) {
   // Room for the transitions that end on one side of a state, and one line for many (see sidePorts).
   const merges = [];
   for (let round = 0; round < 3 && sidePorts(layout, { containers, nodes, edges, direction: ir.direction }, { fanIn: ir.fanIn, merges }); round++) layout = await arrange();
-  // A composite is as wide as its content, which only the layout knows; a title that wraps at
-  // that width needs a taller header, and the layout runs once more with it.
-  let taller = false;
-  for (const c of containers) {
-    const height = compositeHeader(headerLines(c.label, layout.containers.get(c.id).width));
-    if (height > c.headerHeight) { c.headerHeight = height; c.title = plainTitle(c.label, height); taller = true; }
-  }
-  if (taller) layout = await arrange();
+  if (growFrameHeaders(containers, layout)) layout = await arrange();
   // A transition that enters a composite from above runs across its header: the title steps
   // aside, and a composite too narrow for that is widened, which moves the lines, so the
   // titles are placed again.
@@ -1495,6 +1488,25 @@ function groupContainer(group, label) {
  * draw.io draws it, wrapped title included.
  */
 const plainTitle = (label, header = 30) => ({ width: Math.ceil(wrapText(label, Infinity, { bold: true }).widest) + 4, height: header, start: TITLE_GAP, centred: true, plain: true });
+
+/** The header strip of a plain frame: 30 px for one line of its title, 16 px for each line more. */
+const frameHeader = (lines) => 30 + 16 * (lines - 1);
+
+/**
+ * A plain frame is as wide as its content, which only the layout knows, and draw.io wraps its
+ * title at that width; a title of more lines than the header holds would run over the line
+ * under the header. Each such header grows to its lines. True when one grew: the caller lays
+ * out again, so the content moves down below the taller header.
+ */
+function growFrameHeaders(containers, layout) {
+  let taller = false;
+  for (const c of containers) {
+    if (!c.title?.plain) continue;
+    const height = frameHeader(headerLines(c.label, layout.containers.get(c.id).width));
+    if (height > (c.headerHeight ?? 30)) { c.headerHeight = height; c.title = plainTitle(c.label, height); taller = true; }
+  }
+  return taller;
+}
 
 /**
  * Put the title of each group frame where no connection crosses it. A frame title lies
@@ -2675,6 +2687,7 @@ async function arrangeArchitecture(ir, refs, how) {
     const g = laidOut();
     layout = await placeAside(await nearSide(layout, g, arrange));
   }
+  if (growFrameHeaders(containers, layout)) layout = await placeAside(await layoutGraph({ ...laidOut(), containers, direction: ir.direction, spacing, ...how }));
   // A wider frame moves the lines, so the titles are placed again after each new layout. A
   // narrow frame that two lines enter side by side (two clouds, one below the other) grows by
   // a few pixels a round, so the rounds are not cut short.
@@ -2772,11 +2785,11 @@ function emitSequence(ir, cid, warnings, refs) {
   // separate opaque cells added last, so a lifeline or activation never cuts through them.
   const onTop = [];
   for (const f of L.frames) {
-    cells.push(vertex({ id: cid(f.id), value: '', style: `${STYLE.frame}width=${f.tabWidth + 12};height=20;`, x: f.x, y: f.y, width: f.width, height: f.height }));
-    onTop.push(vertex({ id: `${cid(f.id)}:tab`, value: htmlLabel(f.sections[0].label), style: STYLE.frameTabLabel, x: f.x + 1, y: f.y + 1, width: f.tabWidth + 4, height: 18, connectable: false }));
+    cells.push(vertex({ id: cid(f.id), value: '', style: `${STYLE.frame}width=${f.tabWidth + 12};height=${f.sections[0].height};`, x: f.x, y: f.y, width: f.width, height: f.height }));
+    onTop.push(vertex({ id: `${cid(f.id)}:tab`, value: htmlLabel(f.sections[0].label), style: STYLE.frameTabLabel, x: f.x + 1, y: f.y + 1, width: f.tabWidth + 4, height: f.sections[0].height - 2, connectable: false }));
     f.sections.slice(1).forEach((s, i) => {
       cells.push(vertex({ id: `${cid(f.id)}:sep-${i + 1}`, value: '', style: STYLE.frameSeparator, x: f.x, y: s.y, width: f.width, height: 1, connectable: false }));
-      onTop.push(vertex({ id: `${cid(f.id)}:sep-label-${i + 1}`, value: htmlLabel(s.label), style: STYLE.frameSeparatorLabel, x: f.x + 1, y: s.y - 10, width: s.width + 8, height: 20, connectable: false }));
+      onTop.push(vertex({ id: `${cid(f.id)}:sep-label-${i + 1}`, value: htmlLabel(s.label), style: STYLE.frameSeparatorLabel, x: f.x + 1, y: s.y - s.height / 2, width: s.width + 8, height: s.height, connectable: false }));
     });
   }
   for (const p of ir.participants) {
@@ -2948,7 +2961,6 @@ async function emitUsecase(ir, cid, refs, warnings) {
   // A boundary title stays on one line up to a width; a longer one wraps, and a word of it
   // cannot break, so the boundary is at least as wide as that word.
   const titleWidth = (label) => even(Math.max(roomFor(widestWord(label, { bold: true })), Math.min(320, roomFor(wrapText(label, Infinity, { bold: true }).widest))) + 2 * LABEL_PAD);
-  const headerOf = (lines) => 30 + 16 * (lines - 1);
   const containers = (ir.boundaries ?? []).map((b) => ({ id: b.id, label: b.label, style: USECASE_STYLE.boundary, headerHeight: 30, minWidth: titleWidth(b.label), title: plainTitle(b.label) }));
 
   const actors = ir.actors.map((a) => {
@@ -3040,14 +3052,7 @@ async function emitUsecase(ir, cid, refs, warnings) {
   const options = { 'elk.padding': `[top=${12 + outerRoom.top},left=${12 + outerRoom.left},bottom=12,right=12]`, 'elk.layered.crossingMinimization.forceNodeModelOrder': 'true' };
   const arrange = () => layoutGraph({ nodes, containers, edges: routed, direction, spacing: { nodeNode: 40, layer: 70 }, options });
   let layout = await arrange();
-  // A boundary is as wide as its use cases need, which only the layout knows; a title that
-  // wraps at that width needs a taller header, and the layout runs once more with it.
-  let taller = false;
-  for (const c of containers) {
-    const height = headerOf(headerLines(c.label, layout.containers.get(c.id).width));
-    if (height > c.headerHeight) { c.headerHeight = height; c.title = plainTitle(c.label, height); taller = true; }
-  }
-  if (taller) layout = await arrange();
+  if (growFrameHeaders(containers, layout)) layout = await arrange();
   const parentOf = new Map([...containers.map((c) => [c.id, c.parent]), ...nodes.map((n) => [n.id, n.parent])]);
   const boxOf = (id) => absoluteBox(id, layout, parentOf);
   // Two line ends on one ellipse never lie on each other: a use case with more ends on a

@@ -52,6 +52,13 @@ const textWidth = (text) => Math.ceil(widestLine(text)) + 12;
 const lineCount = (text) => String(text).split(/\r\n?|\n/).length;
 
 /**
+ * The label of a block frame (in its tab) or of an `else`/`and` separator: 20 px for one line
+ * and a label line more for each line the author broke it into. It never wraps, since the tab
+ * and the patch under a separator label are as wide as its widest line.
+ */
+export const frameLabelHeight = (label, m = SEQUENCE_METRICS) => 20 + m.labelHeight * (lineCount(label) - 1);
+
+/**
  * Width of a participant's header: `participantWidth`, or more when the label has a word
  * that needs it. The header wraps its label at spaces, but a word cannot break (a class or
  * method name is one word however long), so the box grows until that word fits with the
@@ -110,7 +117,7 @@ const headerWidth = (label, m) => Math.max(m.participantWidth, 2 * Math.ceil((wi
  *   rows: Array<{type:string,id?:string,block?:string,section?:number,y:number,height:number}>,
  *   messageY: (id: string) => number,
  *   activations: Array<{id:string,participant:string,startY:number,endY:number}>,
- *   frames: Array<{id:string,x:number,y:number,width:number,height:number,tabWidth:number,sections:Array<{label:string,y:number,width:number}>,depth:number}>,
+ *   frames: Array<{id:string,x:number,y:number,width:number,height:number,tabWidth:number,sections:Array<{label:string,y:number,width:number,height:number}>,depth:number}>,
  *   notes: Map<string,{x:number,y:number,width:number,height:number}>,
  *   totalHeight: number,
  *   warnings: Array<{path:string,message:string}>,
@@ -221,13 +228,15 @@ export function layoutSequence(ir, m = SEQUENCE_METRICS) {
   ir.messages.forEach((msg, i) => {
     for (const b of [...blocks].sort(outerFirst)) {
       const k = b.sections.findIndex((s, si) => si > 0 && s.start === i);
-      if (k > 0) rows.push({ type: 'section', block: b.id, section: k, height: m.sectionHeight });
+      // A separator label of several lines stands centred on its line, so the row grows by them.
+      if (k > 0) rows.push({ type: 'section', block: b.id, section: k, height: m.sectionHeight + frameLabelHeight(b.sections[k].label, m) - 20 });
     }
     // A block that opens right where another has closed would draw its top edge on that
     // block's bottom edge, and the two frames would read as one; a gap row keeps both lines.
     const opening = blocks.filter((b) => b.start === i).sort(outerFirst);
     if (opening.length > 0 && rows.at(-1)?.type === 'block-close') rows.push({ type: 'gap', height: m.blockGap });
-    for (const b of opening) rows.push({ type: 'block-open', block: b.id, height: m.blockOpenHeight });
+    // A tab of several lines is taller, and the first row of the block moves down below it.
+    for (const b of opening) rows.push({ type: 'block-open', block: b.id, height: m.blockOpenHeight + frameLabelHeight(b.sections[0].label, m) - 20 });
     // A label of several lines (a `ref` adds one) stands above its arrow, so its row grows.
     rows.push({ type: 'message', id: msg.id, height: m.rowPitch + m.labelHeight * (lineCount(msg.label) - 1) });
     for (const note of notes) if (note.after === msg.id) rows.push(noteRow(note));
@@ -368,7 +377,7 @@ export function layoutSequence(ir, m = SEQUENCE_METRICS) {
     const bottom = closeRow.y + closeRow.height / 2;
     const sections = b.sections.map((s, k) => {
       const rowY = k === 0 ? top : rows.find((r) => r.type === 'section' && r.block === b.id && r.section === k).y;
-      return { label: s.label, y: rowY, width: textWidth(s.label) + 8 };
+      return { label: s.label, y: rowY, width: textWidth(s.label) + 8, height: frameLabelHeight(s.label, m) };
     });
     return { id: b.id, x: left, y: top, width: right - left, height: bottom - top, tabWidth: sections[0].width, sections, depth: b.depth };
   });
@@ -376,8 +385,8 @@ export function layoutSequence(ir, m = SEQUENCE_METRICS) {
   // Self-check: text boxes that still overlap become warnings.
   const boxes = [];
   for (const f of frames) {
-    boxes.push({ what: `label of block "${f.id}"`, x: f.x, y: f.y, width: f.tabWidth + 12, height: 20 });
-    f.sections.slice(1).forEach((s, k) => boxes.push({ what: `section ${k + 1} label of block "${f.id}"`, x: f.x, y: s.y - 10, width: s.width + 12, height: 20 }));
+    boxes.push({ what: `label of block "${f.id}"`, x: f.x, y: f.y, width: f.tabWidth + 12, height: f.sections[0].height });
+    f.sections.slice(1).forEach((s, k) => boxes.push({ what: `section ${k + 1} label of block "${f.id}"`, x: f.x, y: s.y - s.height / 2, width: s.width + 12, height: s.height }));
   }
   for (const [id, b] of noteBoxes) boxes.push({ what: `note "${id}"`, ...b });
   for (const msg of ir.messages) {
