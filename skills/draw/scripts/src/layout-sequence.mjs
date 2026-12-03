@@ -13,7 +13,7 @@
  */
 
 import { widestLine, roomFor } from './text-metrics.mjs';
-import { wrapText, widestWord, LABEL_PAD } from './layout-graph.mjs';
+import { wrapText, wrappedLines, widestWord, LABEL_PAD } from './layout-graph.mjs';
 
 export const SEQUENCE_METRICS = {
   participantWidth: 120,
@@ -52,6 +52,13 @@ const textWidth = (text) => Math.ceil(widestLine(text)) + 12;
 const lineCount = (text) => String(text).split(/\r\n?|\n/).length;
 
 /**
+ * The label of a block frame (in its tab) or of an `else`/`and` separator: 20 px for one line
+ * and a label line more for each line the author broke it into. It never wraps, since the tab
+ * and the patch under a separator label are as wide as its widest line.
+ */
+export const frameLabelHeight = (label, m = SEQUENCE_METRICS) => 20 + m.labelHeight * (lineCount(label) - 1);
+
+/**
  * Width of a participant's header: `participantWidth`, or more when the label has a word
  * that needs it. The header wraps its label at spaces, but a word cannot break (a class or
  * method name is one word however long), so the box grows until that word fits with the
@@ -79,16 +86,38 @@ export function selfLabelBox(label, m = SEQUENCE_METRICS) {
   return { aligned: true, left: start, right: start + width, width };
 }
 
+/**
+ * The stereotype line a lifeline head shows above its label, by participant kind. Heads are
+ * plain boxes, so the kind is told by this line (and by a figure above the head of an actor).
+ */
+export const LIFELINE_STEREOTYPE = { participant: null, actor: null, boundary: 'boundary', control: 'control', entity: 'entity', database: 'database' };
+
+/** One line of a head's label in draw.io's 12 px font, and the room kept above and below the text. */
+const HEADER_LINE = 15;
+const HEADER_PAD = 5;
+
+/**
+ * Height of the lifeline heads: `headerHeight`, or more when a head holds more lines than that
+ * fits. A head shows its stereotype on a line of its own and wraps its label at its width, so a
+ * long label in a head of the least width takes three or four lines. Every head takes the
+ * height of the tallest, so the heads stay level and the first message starts below them all.
+ */
+const headerHeightOf = (participants, widths, m) => participants.reduce((h, p, i) => {
+  const lines = wrappedLines(p.label, widths[i]) + (LIFELINE_STEREOTYPE[p.kind ?? 'participant'] ? 1 : 0);
+  return Math.max(h, 2 * HEADER_PAD + HEADER_LINE * lines);
+}, m.headerHeight);
+
 const headerWidth = (label, m) => Math.max(m.participantWidth, 2 * Math.ceil((widestWord(label) + 2 * LABEL_PAD) / 2));
 
 /**
  * @param {object} ir validated sequence IR
  * @returns {{
  *   participants: Map<string,{x:number,y:number,width:number,height:number,centerX:number,index:number}>,
+ *   headerHeight: number,
  *   rows: Array<{type:string,id?:string,block?:string,section?:number,y:number,height:number}>,
  *   messageY: (id: string) => number,
  *   activations: Array<{id:string,participant:string,startY:number,endY:number}>,
- *   frames: Array<{id:string,x:number,y:number,width:number,height:number,tabWidth:number,sections:Array<{label:string,y:number,width:number}>,depth:number}>,
+ *   frames: Array<{id:string,x:number,y:number,width:number,height:number,tabWidth:number,sections:Array<{label:string,y:number,width:number,height:number}>,depth:number}>,
  *   notes: Map<string,{x:number,y:number,width:number,height:number}>,
  *   totalHeight: number,
  *   warnings: Array<{path:string,message:string}>,
@@ -102,6 +131,7 @@ export function layoutSequence(ir, m = SEQUENCE_METRICS) {
   // Column gaps, from one lifeline to the next: at least minGap of clear space between the
   // two headers, widened until every label fits its span.
   const widths = ir.participants.map((p) => headerWidth(p.label, m));
+  const headerHeight = headerHeightOf(ir.participants, widths, m);
   const gaps = Array.from({ length: Math.max(n - 1, 0) }, (_, i) => (widths[i] + widths[i + 1]) / 2 + m.minGap);
   // A note beside its lifeline stands in the gap to the next one, 12 px off each lifeline, and
   // a note over its lifeline takes half its width from the gap on each side. The gap grows
@@ -198,13 +228,15 @@ export function layoutSequence(ir, m = SEQUENCE_METRICS) {
   ir.messages.forEach((msg, i) => {
     for (const b of [...blocks].sort(outerFirst)) {
       const k = b.sections.findIndex((s, si) => si > 0 && s.start === i);
-      if (k > 0) rows.push({ type: 'section', block: b.id, section: k, height: m.sectionHeight });
+      // A separator label of several lines stands centred on its line, so the row grows by them.
+      if (k > 0) rows.push({ type: 'section', block: b.id, section: k, height: m.sectionHeight + frameLabelHeight(b.sections[k].label, m) - 20 });
     }
     // A block that opens right where another has closed would draw its top edge on that
     // block's bottom edge, and the two frames would read as one; a gap row keeps both lines.
     const opening = blocks.filter((b) => b.start === i).sort(outerFirst);
     if (opening.length > 0 && rows.at(-1)?.type === 'block-close') rows.push({ type: 'gap', height: m.blockGap });
-    for (const b of opening) rows.push({ type: 'block-open', block: b.id, height: m.blockOpenHeight });
+    // A tab of several lines is taller, and the first row of the block moves down below it.
+    for (const b of opening) rows.push({ type: 'block-open', block: b.id, height: m.blockOpenHeight + frameLabelHeight(b.sections[0].label, m) - 20 });
     // A label of several lines (a `ref` adds one) stands above its arrow, so its row grows.
     rows.push({ type: 'message', id: msg.id, height: m.rowPitch + m.labelHeight * (lineCount(msg.label) - 1) });
     for (const note of notes) if (note.after === msg.id) rows.push(noteRow(note));
@@ -218,7 +250,7 @@ export function layoutSequence(ir, m = SEQUENCE_METRICS) {
       for (const note of notes) if (note.after === b.id) rows.push(noteRow(note));
     }
   });
-  let y = m.topMargin + m.headerHeight + m.rowPitch / 2;
+  let y = m.topMargin + headerHeight + m.rowPitch / 2;
   for (const row of rows) {
     // The arrow of a message keeps half a row pitch below it; extra label lines go above.
     row.y = row.type === 'message' ? y + row.height - m.rowPitch / 2 : y + row.height / 2;
@@ -345,7 +377,7 @@ export function layoutSequence(ir, m = SEQUENCE_METRICS) {
     const bottom = closeRow.y + closeRow.height / 2;
     const sections = b.sections.map((s, k) => {
       const rowY = k === 0 ? top : rows.find((r) => r.type === 'section' && r.block === b.id && r.section === k).y;
-      return { label: s.label, y: rowY, width: textWidth(s.label) + 8 };
+      return { label: s.label, y: rowY, width: textWidth(s.label) + 8, height: frameLabelHeight(s.label, m) };
     });
     return { id: b.id, x: left, y: top, width: right - left, height: bottom - top, tabWidth: sections[0].width, sections, depth: b.depth };
   });
@@ -353,8 +385,8 @@ export function layoutSequence(ir, m = SEQUENCE_METRICS) {
   // Self-check: text boxes that still overlap become warnings.
   const boxes = [];
   for (const f of frames) {
-    boxes.push({ what: `label of block "${f.id}"`, x: f.x, y: f.y, width: f.tabWidth + 12, height: 20 });
-    f.sections.slice(1).forEach((s, k) => boxes.push({ what: `section ${k + 1} label of block "${f.id}"`, x: f.x, y: s.y - 10, width: s.width + 12, height: 20 }));
+    boxes.push({ what: `label of block "${f.id}"`, x: f.x, y: f.y, width: f.tabWidth + 12, height: f.sections[0].height });
+    f.sections.slice(1).forEach((s, k) => boxes.push({ what: `section ${k + 1} label of block "${f.id}"`, x: f.x, y: s.y - s.height / 2, width: s.width + 12, height: s.height }));
   }
   for (const [id, b] of noteBoxes) boxes.push({ what: `note "${id}"`, ...b });
   for (const msg of ir.messages) {
@@ -382,5 +414,5 @@ export function layoutSequence(ir, m = SEQUENCE_METRICS) {
     }
   }
 
-  return { participants, rows, messageY, activations, frames, notes: noteBoxes, totalHeight, warnings, metrics: m };
+  return { participants, headerHeight, rows, messageY, activations, frames, notes: noteBoxes, totalHeight, warnings, metrics: m };
 }

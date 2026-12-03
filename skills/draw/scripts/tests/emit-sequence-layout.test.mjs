@@ -112,6 +112,99 @@ describe('participant headers of a sequence diagram in draw.io', () => {
   });
 });
 
+describe('lifeline heads that hold a stereotype and a label that wraps', () => {
+  // Screen names as a team wrote them: Vietnamese and Japanese, wrapped in a head of the base width.
+  const LONG = ['Màn hình quản lý CareMoni (入浴設定, DAI設定, 入浴管理)', 'Màn hình 入浴 và チェックシート (PC, TV)'];
+  const stereotyped = (labels, kind = 'boundary') => {
+    const ir = withParticipants(['Nhân viên', ...labels, 'API']);
+    ir.participants.forEach((p, i) => { if (i > 0) p.kind = i === ir.participants.length - 1 ? 'control' : kind; });
+    return ir;
+  };
+
+  it('keeps the base height for a stereotype over a one-line label', () => {
+    expect(layoutSequence(stereotyped(['Order service'])).headerHeight).toBe(M.headerHeight);
+    expect(layoutSequence(withParticipants(['A', 'B'])).headerHeight).toBe(M.headerHeight);
+  });
+
+  it('grows every head to the tallest one, and starts the first message below it', () => {
+    const short = layoutSequence(stereotyped(['Order service']));
+    const L = layoutSequence(stereotyped(LONG));
+    expect(L.headerHeight).toBeGreaterThan(M.headerHeight);
+    // The stereotype and at least three wrapped lines of the label: 15 px a line and 5 px above and below.
+    expect(L.headerHeight).toBeGreaterThanOrEqual(10 + 15 * 4);
+    expect(L.messageY('m0') - short.messageY('m0')).toBe(L.headerHeight - short.headerHeight);
+    const heights = new Set([...L.participants.values()].map((p) => p.height));
+    expect(heights.size).toBe(1);
+  });
+
+  it('draws the head at that height in draw.io', async () => {
+    const ir = stereotyped(LONG);
+    const L = layoutSequence(ir);
+    const { cells } = await sequenceCells(ir);
+    for (const p of ir.participants) {
+      const style = cells.find((c) => c.id === `sq:${p.id}`).style;
+      expect(style, p.id).toContain(`;size=${L.headerHeight};`);
+      expect(style, p.id).toContain('recursiveResize=0;');
+    }
+  });
+
+  it.skipIf(!pw)('renders the stereotype and the wrapped label in Chromium inside the head', async () => {
+    const ir = stereotyped(LONG);
+    const L = layoutSequence(ir);
+    const browser = await pw.chromium.launch();
+    try {
+      const page = await browser.newPage();
+      // draw.io keeps 2 px between the box and its text on every side.
+      const width = (i) => L.participants.get(`p${i}`).width - 4;
+      await page.setContent(`<body style="margin:0;font-family:Helvetica,Arial,sans-serif;font-size:12px;line-height:1.2">${ir.participants.map((p, i) => `<div id="s${i}" style="width:${width(i)}px;text-align:center;word-wrap:normal"><i>«${p.kind ?? 'x'}»</i><br>${p.label}</div>`).join('')}</body>`);
+      const rendered = await page.evaluate((count) => Array.from({ length: count }, (_, i) => document.getElementById(`s${i}`).getBoundingClientRect().height), ir.participants.length);
+      rendered.forEach((px, i) => expect(px, ir.participants[i].label).toBeLessThanOrEqual(L.headerHeight - 4));
+    } finally {
+      await browser.close();
+    }
+  });
+});
+
+describe('block frame labels of several lines', () => {
+  const blockIr = (label, elseLabel = 'no') => ({
+    schemaVersion: 1, kind: 'sequence', title: 'Blocks',
+    participants: [{ id: 'a', label: 'Job' }, { id: 'b', label: 'ERP' }],
+    messages: [{ id: 'm1', from: 'a', to: 'b', label: 'GET page' }, { id: 'm2', from: 'a', to: 'b', label: 'log' }],
+    blocks: [{ id: 'k', kind: 'alt', label, messages: ['m1'], branches: [{ label: elseLabel, messages: ['m2'] }] }],
+  });
+  const styleNumber = (style, key) => Number(new RegExp(`;${key}=(\\d+);`).exec(style)[1]);
+
+  it('keeps the 20 px tab and separator label for labels of one line', async () => {
+    const { cells, box } = await sequenceCells(blockIr('page known'));
+    expect(styleNumber(cells.find((c) => c.id === 'sq:k').style, 'height')).toBe(20);
+    expect(box('k:tab').height).toBe(18);
+    expect(box('k:sep-label-1').height).toBe(20);
+  });
+
+  it('makes the tab as tall as its lines and moves the first message down by them', async () => {
+    const one = layoutSequence(blockIr('page known'));
+    const two = layoutSequence(blockIr('page known\nfor every page'));
+    expect(two.frames[0].sections[0].height).toBe(20 + M.labelHeight);
+    expect(two.messageY('m1') - one.messageY('m1')).toBe(M.labelHeight);
+    const { cells, box } = await sequenceCells(blockIr('page known\nfor every page'));
+    expect(styleNumber(cells.find((c) => c.id === 'sq:k').style, 'height')).toBe(36);
+    expect(box('k:tab').height).toBe(34);
+    // The tab label stays above the label of the first message.
+    expect(box('k:tab').y + box('k:tab').height).toBeLessThan(two.messageY('m1') - M.labelHeight);
+  });
+
+  it('centres a separator label of several lines on its line and gives its row the room', async () => {
+    const one = layoutSequence(blockIr('x'));
+    const two = layoutSequence(blockIr('x', 'page unknown\nlog and skip'));
+    const sep = two.frames[0].sections[1];
+    expect(sep.height).toBe(20 + M.labelHeight);
+    expect(two.messageY('m2') - one.messageY('m2')).toBe(M.labelHeight);
+    const { box } = await sequenceCells(blockIr('x', 'page unknown\nlog and skip'));
+    expect(box('k:sep-label-1')).toMatchObject({ y: sep.y - sep.height / 2, height: sep.height });
+    expect(two.warnings).toEqual([]);
+  });
+});
+
 /** The horizontal lines of a frame: its top and bottom edge. */
 const frameEdges = (f) => [f.y, f.y + f.height];
 

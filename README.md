@@ -602,10 +602,13 @@ git config core.hooksPath scripts/git-hooks
 
 ## Status
 
-Version 2.8.1 is the open beta; in draw.io the title of a composite state steps aside for
-a transition that crosses its header, relations into a class with a relation to itself end
-on the table instead of at its corners, and lines meet the circle of an initial or final
-state without a jog. Version 2.8.0 ended an arrow into a parallelogram or a hexagon
+Version 2.8.2 is the open beta; in draw.io a sequence lifeline head grows to hold its
+`«stereotype»` line and a label that wraps, a flowchart group or a plain architecture frame
+grows its header to a title of several lines, and the tab of a sequence block and an
+`else` / `and` label grow to a label broken into lines. Version 2.8.1 made the title of a
+composite state step aside for a transition that crosses its header, ended relations into
+a class with a relation to itself on the table instead of at its corners, and made lines
+meet the circle of an initial or final state without a jog. Version 2.8.0 ended an arrow into a parallelogram or a hexagon
 on the outline that is drawn, kept 10 px between arrowheads on one side of a flowchart step
 or a state, and merged five or more arrows into one side into one line with a
 junction dot (`fanIn` in the IR pins it). Version 2.7.1 kept a template file checked for
@@ -620,6 +623,7 @@ middle. Version 2.3.0 added `/zukai:sync`, the use case kind, the SVG pictures,
 the description tables, the picture of a change, the PlantUML reader and Google Cloud icons
 for architecture diagrams; version 2.2.0 added
 `/zukai:recook` and version 2.0.0 added `/zukai:revise`. Forks of the skill should read
+[Upgrading to 2.8.2](docs/install.md#upgrading-to-282),
 [Upgrading to 2.8.1](docs/install.md#upgrading-to-281),
 [Upgrading to 2.8.0](docs/install.md#upgrading-to-280),
 [Upgrading to 2.7.1](docs/install.md#upgrading-to-271),

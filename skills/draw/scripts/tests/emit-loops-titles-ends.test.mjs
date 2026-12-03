@@ -155,6 +155,47 @@ describe('the title of a plain frame in draw.io', () => {
   });
 });
 
+describe('the header of a plain frame whose title takes more than one line', () => {
+  // A group name as a team wrote it: Vietnamese and Japanese, too long for one line of the frame.
+  const LONG = 'Màn hình quản lý CareMoni (入浴設定, DAI設定, 入浴管理)';
+  const startSize = (cell) => Number(/startSize=(\d+);/.exec(cell.style)[1]);
+  const flowchart = (label) => ({
+    schemaVersion: 1, kind: 'flowchart', title: 'Grouped', direction: 'LR',
+    nodes: [{ id: 'a', label: 'Start', shape: 'terminal' }, { id: 'b', label: 'Reserve' }],
+    edges: [{ id: 'e1', from: 'a', to: 'b' }],
+    groups: [{ id: 'g', label, children: ['b'] }],
+  });
+  const architecture = (label) => ({
+    schemaVersion: 1, kind: 'architecture', title: 'Shop', direction: 'LR',
+    components: [{ id: 'web', label: 'Browser', kind: 'client' }, { id: 'api', label: 'Order API' }],
+    boundaries: [{ id: 'users', label, children: ['web'] }, { id: 'shop', label: 'Shop', children: ['api'] }],
+    connections: [{ id: 'c1', from: 'web', to: 'api', label: 'HTTPS' }],
+  });
+
+  it('keeps 30 px for a title of one line', async () => {
+    const { cell } = await drawio(flowchart('Fulfilment'));
+    expect(startSize(cell('g'))).toBe(30);
+  });
+
+  it('grows by 16 px for each line the author broke the title into, in a flowchart group', async () => {
+    const { cell, abs } = await drawio(flowchart('Fulfilment\nwarehouse team'));
+    expect(startSize(cell('g'))).toBe(46);
+    // The step inside starts below the taller header.
+    expect(abs.get('d:b').y).toBeGreaterThanOrEqual(abs.get('d:g').y + 46);
+  });
+
+  it('grows to the lines a long title wraps to, in an architecture frame, and leaves the other frame alone', async () => {
+    const { cell, abs } = await drawio(architecture(`Users ${LONG}`));
+    const users = cell('users');
+    expect(startSize(users)).toBeGreaterThan(30);
+    expect(startSize(cell('shop'))).toBe(30);
+    // The title is wider than its frame, so draw.io wraps it.
+    const width = abs.get('d:users').width;
+    expect(textWidth(`Users ${LONG}`, { bold: true })).toBeGreaterThan(width);
+    expect(abs.get('d:web').y).toBeGreaterThanOrEqual(abs.get('d:users').y + startSize(users));
+  });
+});
+
 /**
  * A transition that enters a state inside a composite from above, or leaves one through the
  * top, runs across the header of the composite. Its title steps aside like the title of a
