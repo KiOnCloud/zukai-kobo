@@ -768,6 +768,33 @@ again from part 1 is the safe choice when in doubt. The bundle written to save c
 only the diagrams none of whose parts ran, and it goes into the run folder of the first of
 them. A Starter plan allows 20 Figma MCP calls a month.
 
+## Upgrading to 2.8.2
+
+Version 2.8.2 fixes three places where draw.io text ran over the border of a box that kept a
+fixed height. Existing `.ir.json` files, run folders, CLI commands, options and exit codes
+keep working unchanged. A diagram none of whose labels takes more lines than its box held
+is emitted byte for byte as by 2.8.1 (every bundled example is); one emitted again from the
+same IR can otherwise differ as described here, and `drift` reports no difference between
+such a file and its IR.
+
+- **Sequence lifeline heads.** A head was always 40 px tall, two lines. The `«stereotype»`
+  line of a `boundary`, `control`, `entity` or `database` participant and a label that wraps
+  in a head of the base width ran over its top and bottom borders. A head now takes 15 px
+  a line and 5 px above and below, every head takes the height of the tallest so the heads
+  stay level, and the first message moves down below them: the `size` of each lifeline
+  style grows from 40.
+- **Group headers in flowchart and architecture diagrams.** The header of a flowchart group
+  or of an architecture boundary without a cloud `group` stayed 30 px tall, so a title that
+  wraps at the width of the frame, or that the author broke into lines, ran over the line
+  under the header. It now grows by 16 px a line, as the header of a composite state and of
+  a use case boundary already did, and the content of the frame moves down below it: the
+  `startSize` of the frame style grows from 30.
+- **Sequence block tabs and separator labels.** The tab of a `loop`, `alt`, `opt` or `par`
+  block and an `else` / `and` label were 20 px tall whatever their label, so a label broken
+  into lines fell out of the tab. They take 16 px more a line, and the row of the block's
+  start or of the separator grows by as much, so the messages below move down: the frame
+  style's `height` and the height of the label cells grow from 20.
+
 ## Upgrading to 2.8.1
 
 Version 2.8.1 fixes three places where a draw.io line met a shape badly. Existing `.ir.json`
